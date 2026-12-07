@@ -91,8 +91,12 @@ export async function initDatabase(options?: {
   await ensureDefaultSubjects();
 
   if (!options?.skipSampleSeed && (await getSetting('sample_seeded')) === null) {
-    await seedSampleDataInternal();
-    await setSetting('sample_seeded', '1');
+    if (process.env.VERCEL) {
+      await setSetting('sample_seeded', '0');
+    } else {
+      await seedSampleDataInternal();
+      await setSetting('sample_seeded', '1');
+    }
   }
   persistDb();
 }
