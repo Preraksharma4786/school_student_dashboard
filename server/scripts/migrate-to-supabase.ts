@@ -155,8 +155,13 @@ async function migrateRows(
 async function main(): Promise<void> {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error('Set DATABASE_URL before running this migration.');
-  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    throw new Error('Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY before running this migration.');
+  const apiKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const authorizationJwt =
+    process.env.SUPABASE_AUTHORIZATION_JWT || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!process.env.SUPABASE_URL || !apiKey || !authorizationJwt) {
+    throw new Error(
+      'Set SUPABASE_URL, a Supabase API key, and a valid Authorization JWT before running this migration.'
+    );
   }
   try {
     await fs.access(sqlitePath);

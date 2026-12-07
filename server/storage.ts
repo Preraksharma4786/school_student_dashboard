@@ -5,11 +5,22 @@ import crypto from 'node:crypto';
 const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'boardtrack-papers';
 const MAX_FILE_SIZE = 15 * 1024 * 1024;
 
+type StorageConfig = {
+  url: string;
+  apiKey: string;
+  authorizationToken: string;
+};
+
 function getConfig() {
   const url = process.env.SUPABASE_URL?.replace(/\/+$/, '');
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return null;
-  return { url, key };
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const apiKey = process.env.SUPABASE_SECRET_KEY || serviceRoleKey;
+  const authorizationToken = process.env.SUPABASE_AUTHORIZATION_JWT || serviceRoleKey;
+  if (!url || !authorizationToken || !apiKey) return null;
+  if (authorizationToken.split('.').length !== 3) {
+    throw new Error('SUPABASE_AUTHORIZATION_JWT must be a valid JWT.');
+  }
+  return { url, apiKey, authorizationToken };
 }
 
 function objectPath(key: string): string {
@@ -20,12 +31,11 @@ function objectPath(key: string): string {
   return normalized.split('/').map(encodeURIComponent).join('/');
 }
 
-function authHeaders(key: string): HeadersInit {
-  const headers: Record<string, string> = { apikey: key };
-  if (key.split('.').length === 3) {
-    headers.Authorization = `Bearer ${key}`;
-  }
-  return headers;
+function authHeaders(config: StorageConfig): HeadersInit {
+  return {
+    apikey: config.apiKey,
+    Authorization: `Bearer ${config.authorizationToken}`,
+  };
 }
 
 async function storageErrorDetail(response: Response): Promise<string> {
@@ -52,7 +62,7 @@ export async function ensurePaperStorage(uploadsDir: string): Promise<void> {
   const config = getConfig();
   if (!config) {
     if (process.env.VERCEL) {
-      throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required on Vercel.');
+      throw new Error('Supabase URL, API key, and authorization JWT are required on Vercel.');
     }
     await fs.mkdir(uploadsDir, { recursive: true });
     return;
@@ -60,7 +70,7 @@ export async function ensurePaperStorage(uploadsDir: string): Promise<void> {
 
   const bucketResponse = await fetch(
     `${config.url}/storage/v1/bucket/${encodeURIComponent(BUCKET)}`,
-    { headers: authHeaders(config.key) }
+    { headers: authHeaders(config) }
   );
   if (bucketResponse.ok) return;
   if (bucketResponse.status !== 404) {
@@ -70,7 +80,7 @@ export async function ensurePaperStorage(uploadsDir: string): Promise<void> {
 
   const createResponse = await fetch(`${config.url}/storage/v1/bucket`, {
     method: 'POST',
-    headers: { ...authHeaders(config.key), 'Content-Type': 'application/json' },
+    headers: { ...authHeaders(config), 'Content-Type': 'application/json' },
     body: JSON.stringify({
       id: BUCKET,
       name: BUCKET,
@@ -99,7 +109,7 @@ export async function createSignedPaperUpload(
     `${config.url}/storage/v1/object/upload/sign/${encodeURIComponent(BUCKET)}/${objectPath(key)}`,
     {
       method: 'POST',
-      headers: { ...authHeaders(config.key), 'Content-Type': 'application/json' },
+      headers: { ...authHeaders(config), 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     }
   );
@@ -139,7 +149,7 @@ export async function savePaperFile(
     {
       method: 'POST',
       headers: {
-        ...authHeaders(config.key),
+        ...authHeaders(config),
         'Content-Type': mimeType || 'application/octet-stream',
         'x-upsert': String(upsert),
       },
@@ -162,7 +172,7 @@ export async function readPaperFile(key: string, uploadsDir: string): Promise<Bu
 
   const response = await fetch(
     `${config.url}/storage/v1/object/authenticated/${encodeURIComponent(BUCKET)}/${objectPath(key)}`,
-    { headers: authHeaders(config.key) }
+    { headers: authHeaders(config) }
   );
   if (!response.ok) {
     throw new Error(`Could not read paper file from Supabase Storage (${response.status}).`);
@@ -188,7 +198,7 @@ export async function deletePaperFile(key: string, uploadsDir: string): Promise<
     `${config.url}/storage/v1/object/${encodeURIComponent(BUCKET)}`,
     {
       method: 'DELETE',
-      headers: { ...authHeaders(config.key), 'Content-Type': 'application/json' },
+      headers: { ...authHeaders(config), 'Content-Type': 'application/json' },
       body: JSON.stringify({ prefixes: [key] }),
     }
   );

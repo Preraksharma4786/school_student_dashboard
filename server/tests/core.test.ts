@@ -12,9 +12,13 @@ import { calculateBoardGrade, calculatePercentage, escapeCsvCell } from '../util
 test('signed paper uploads use a short-lived Supabase token and validate size', async () => {
   const previousUrl = process.env.SUPABASE_URL;
   const previousKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const previousSecretKey = process.env.SUPABASE_SECRET_KEY;
+  const previousAuthorizationJwt = process.env.SUPABASE_AUTHORIZATION_JWT;
   const previousFetch = globalThis.fetch;
   process.env.SUPABASE_URL = 'https://boardtrack-test.supabase.co';
-  process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_test-key';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = '';
+  process.env.SUPABASE_SECRET_KEY = 'sb_secret_test-key';
+  process.env.SUPABASE_AUTHORIZATION_JWT = 'header.payload.signature';
 
   let requestUrl = '';
   let requestHeaders: HeadersInit | undefined;
@@ -36,10 +40,16 @@ test('signed paper uploads use a short-lived Supabase token and validate size', 
     assert.ok(isPaperStorageKey(upload.path));
     assert.match(requestUrl, /\/storage\/v1\/object\/upload\/sign\/boardtrack-papers\//);
     assert.equal(new Headers(requestHeaders).get('apikey'), 'sb_secret_test-key');
-    assert.equal(new Headers(requestHeaders).get('authorization'), null);
+    assert.equal(
+      new Headers(requestHeaders).get('authorization'),
+      'Bearer header.payload.signature'
+    );
 
+    process.env.SUPABASE_SECRET_KEY = '';
+    process.env.SUPABASE_AUTHORIZATION_JWT = '';
     process.env.SUPABASE_SERVICE_ROLE_KEY = 'header.payload.signature';
     await createSignedPaperUpload('legacy-key.pdf', 1024);
+    assert.equal(new Headers(requestHeaders).get('apikey'), 'header.payload.signature');
     assert.equal(
       new Headers(requestHeaders).get('authorization'),
       'Bearer header.payload.signature'
@@ -55,6 +65,10 @@ test('signed paper uploads use a short-lived Supabase token and validate size', 
     else process.env.SUPABASE_URL = previousUrl;
     if (previousKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     else process.env.SUPABASE_SERVICE_ROLE_KEY = previousKey;
+    if (previousSecretKey === undefined) delete process.env.SUPABASE_SECRET_KEY;
+    else process.env.SUPABASE_SECRET_KEY = previousSecretKey;
+    if (previousAuthorizationJwt === undefined) delete process.env.SUPABASE_AUTHORIZATION_JWT;
+    else process.env.SUPABASE_AUTHORIZATION_JWT = previousAuthorizationJwt;
   }
 });
 
