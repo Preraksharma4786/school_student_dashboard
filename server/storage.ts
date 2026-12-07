@@ -24,6 +24,26 @@ function authHeaders(key: string): HeadersInit {
   return { apikey: key, Authorization: `Bearer ${key}` };
 }
 
+async function storageErrorDetail(response: Response): Promise<string> {
+  const body = await response.text();
+  if (!body) return '';
+
+  try {
+    const payload = JSON.parse(body) as { error?: unknown; message?: unknown };
+    const message = [payload.message, payload.error].find(
+      (value): value is string => typeof value === 'string'
+    );
+    if (!message) return '';
+    const safeMessage = message
+      .replace(/\b(?:eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+|sb_(?:secret|publishable)_[A-Za-z0-9_-]+)\b/g, '[redacted]')
+      .slice(0, 160);
+    return safeMessage ? `: ${safeMessage}` : '';
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return '';
+  }
+}
+
 export async function ensurePaperStorage(uploadsDir: string): Promise<void> {
   const config = getConfig();
   if (!config) {
@@ -40,7 +60,8 @@ export async function ensurePaperStorage(uploadsDir: string): Promise<void> {
   );
   if (bucketResponse.ok) return;
   if (bucketResponse.status !== 404) {
-    throw new Error(`Could not check Supabase Storage bucket (${bucketResponse.status}).`);
+    const detail = await storageErrorDetail(bucketResponse);
+    throw new Error(`Could not check Supabase Storage bucket (${bucketResponse.status})${detail}.`);
   }
 
   const createResponse = await fetch(`${config.url}/storage/v1/bucket`, {
@@ -54,7 +75,8 @@ export async function ensurePaperStorage(uploadsDir: string): Promise<void> {
     }),
   });
   if (!createResponse.ok && createResponse.status !== 409) {
-    throw new Error(`Could not create Supabase Storage bucket (${createResponse.status}).`);
+    const detail = await storageErrorDetail(createResponse);
+    throw new Error(`Could not create Supabase Storage bucket (${createResponse.status})${detail}.`);
   }
 }
 
