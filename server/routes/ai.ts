@@ -3,11 +3,12 @@ import { getPublicSettings, queryAll, queryOne, runSql } from '../db.js';
 import { getFilteredTests } from '../services/analytics.js';
 import { generateAcademicFeedback } from '../ai/providers.js';
 import type { Student, Subject, TestPaper, TestRecord } from '../types.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 export function createAiRouter() {
   const router = Router();
 
-  router.get('/history', (req, res) => {
+  router.get('/history', asyncHandler(async (req, res) => {
     const studentId = req.query.studentId ? Number(req.query.studentId) : undefined;
     const scopeType = typeof req.query.scopeType === 'string' ? req.query.scopeType : undefined;
 
@@ -23,7 +24,7 @@ export function createAiRouter() {
     }
 
     const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-    const rows = queryAll<{
+    const rows = await queryAll<{
       id: number;
       scope_type: 'test' | 'student' | 'subject' | 'batch';
       student_id: number | null;
@@ -54,9 +55,9 @@ export function createAiRouter() {
         feedback: JSON.parse(r.feedback_json),
       })),
     });
-  });
+  }));
 
-  router.post('/feedback', async (req, res) => {
+  router.post('/feedback', asyncHandler(async (req, res) => {
     try {
       const scopeType = req.body?.scope_type as 'test' | 'student' | 'subject' | 'batch';
       if (!['test', 'student', 'subject', 'batch'].includes(scopeType)) {
@@ -72,7 +73,7 @@ export function createAiRouter() {
       const teacherFocusNote =
         typeof req.body?.teacher_focus_note === 'string' ? req.body.teacher_focus_note : '';
 
-      const settings = getPublicSettings();
+      const settings = await getPublicSettings();
       let targetTest: TestRecord | null = null;
       let student: Student | null = null;
       let subject: Subject | null = null;
@@ -83,14 +84,14 @@ export function createAiRouter() {
           res.status(400).json({ error: 'test_id is required for single-test feedback.' });
           return;
         }
-        targetTest = getFilteredTests({}).find((t) => t.id === testId) ?? null;
+        targetTest = (await getFilteredTests({})).find((t) => t.id === testId) ?? null;
         if (!targetTest) {
           res.status(404).json({ error: 'Test record not found.' });
           return;
         }
-        student = queryOne<Student>('SELECT * FROM students WHERE id = ?', [targetTest.student_id]);
-        subject = queryOne<Subject>('SELECT * FROM subjects WHERE id = ?', [targetTest.subject_id]);
-        relatedTests = getFilteredTests({
+        student = await queryOne<Student>('SELECT * FROM students WHERE id = ?', [targetTest.student_id]);
+        subject = await queryOne<Subject>('SELECT * FROM subjects WHERE id = ?', [targetTest.subject_id]);
+        relatedTests = await getFilteredTests({
           studentId: targetTest.student_id,
           subjectId: targetTest.subject_id,
         });
@@ -99,15 +100,15 @@ export function createAiRouter() {
           res.status(400).json({ error: 'student_id is required for student feedback.' });
           return;
         }
-        student = queryOne<Student>('SELECT * FROM students WHERE id = ?', [studentId]);
+        student = await queryOne<Student>('SELECT * FROM students WHERE id = ?', [studentId]);
         if (!student) {
           res.status(404).json({ error: 'Student not found.' });
           return;
         }
         if (subjectId) {
-          subject = queryOne<Subject>('SELECT * FROM subjects WHERE id = ?', [subjectId]);
+          subject = await queryOne<Subject>('SELECT * FROM subjects WHERE id = ?', [subjectId]);
         }
-        relatedTests = getFilteredTests({
+        relatedTests = await getFilteredTests({
           studentId,
           subjectId: subjectId || undefined,
           dateFrom: dateFrom || undefined,
@@ -118,18 +119,18 @@ export function createAiRouter() {
           res.status(400).json({ error: 'subject_id is required for subject feedback.' });
           return;
         }
-        subject = queryOne<Subject>('SELECT * FROM subjects WHERE id = ?', [subjectId]);
+        subject = await queryOne<Subject>('SELECT * FROM subjects WHERE id = ?', [subjectId]);
         if (!subject) {
           res.status(404).json({ error: 'Subject not found.' });
           return;
         }
-        relatedTests = getFilteredTests({
+        relatedTests = await getFilteredTests({
           subjectId,
           dateFrom: dateFrom || undefined,
           dateTo: dateTo || undefined,
         });
       } else {
-        relatedTests = getFilteredTests({
+        relatedTests = await getFilteredTests({
           dateFrom: dateFrom || undefined,
           dateTo: dateTo || undefined,
         });
@@ -152,7 +153,7 @@ export function createAiRouter() {
       );
       const papers: TestPaper[] = [];
       for (const pid of paperIds) {
-        const p = queryOne<TestPaper>('SELECT * FROM test_papers WHERE id = ?', [pid]);
+        const p = await queryOne<TestPaper>('SELECT * FROM test_papers WHERE id = ?', [pid]);
         if (p) papers.push(p);
       }
 
@@ -170,7 +171,7 @@ export function createAiRouter() {
       });
 
       const now = new Date().toISOString();
-      const insertedId = runSql(
+      const insertedId = await runSql(
         `INSERT INTO ai_feedback (
            scope_type, student_id, subject_id, test_id, date_from, date_to,
            provider_used, model_used, summary, feedback_json, created_at
@@ -213,7 +214,7 @@ export function createAiRouter() {
         error: err instanceof Error ? err.message : 'Failed to generate AI feedback.',
       });
     }
-  });
+  }));
 
   return router;
 }

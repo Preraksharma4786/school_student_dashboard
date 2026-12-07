@@ -1,18 +1,19 @@
 import { Router } from 'express';
 import { queryAll, queryOne, runSql } from '../db.js';
 import type { Subject } from '../types.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 export function createSubjectsRouter() {
   const router = Router();
 
-  router.get('/', (_req, res) => {
-    const subjects = queryAll<Subject>(
+  router.get('/', asyncHandler(async (_req, res) => {
+    const subjects = await queryAll<Subject>(
       'SELECT * FROM subjects ORDER BY sort_order ASC, name ASC'
     );
     res.json({ subjects });
-  });
+  }));
 
-  router.post('/', (req, res) => {
+  router.post('/', asyncHandler(async (req, res) => {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
     const color = typeof req.body?.color === 'string' ? req.body.color.trim() : '#1d4ed8';
@@ -27,7 +28,7 @@ export function createSubjectsRouter() {
       return;
     }
 
-    const dup = queryOne<{ id: number }>(
+    const dup = await queryOne<{ id: number }>(
       'SELECT id FROM subjects WHERE LOWER(name) = LOWER(?)',
       [name]
     );
@@ -36,23 +37,23 @@ export function createSubjectsRouter() {
       return;
     }
 
-    const maxOrder = queryOne<{ m: number | null }>('SELECT MAX(sort_order) AS m FROM subjects');
-    const id = runSql(
+    const maxOrder = await queryOne<{ m: number | null }>('SELECT MAX(sort_order) AS m FROM subjects');
+    const id = await runSql(
       `INSERT INTO subjects (name, code, color, max_default_marks, sort_order, active)
        VALUES (?, ?, ?, ?, ?, 1)`,
       [name, code, color, Math.round(maxDefault), (maxOrder?.m ?? 0) + 1]
     );
-    const subject = queryOne<Subject>('SELECT * FROM subjects WHERE id = ?', [id]);
+    const subject = await queryOne<Subject>('SELECT * FROM subjects WHERE id = ?', [id]);
     res.status(201).json({ subject });
-  });
+  }));
 
-  router.put('/:id', (req, res) => {
+  router.put('/:id', asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Invalid subject ID.' });
       return;
     }
-    const existing = queryOne<Subject>('SELECT * FROM subjects WHERE id = ?', [id]);
+    const existing = await queryOne<Subject>('SELECT * FROM subjects WHERE id = ?', [id]);
     if (!existing) {
       res.status(404).json({ error: 'Subject not found.' });
       return;
@@ -77,7 +78,7 @@ export function createSubjectsRouter() {
       return;
     }
 
-    const dup = queryOne<{ id: number }>(
+    const dup = await queryOne<{ id: number }>(
       'SELECT id FROM subjects WHERE LOWER(name) = LOWER(?) AND id != ?',
       [name, id]
     );
@@ -86,13 +87,13 @@ export function createSubjectsRouter() {
       return;
     }
 
-    runSql(
+    await runSql(
       `UPDATE subjects SET name = ?, code = ?, color = ?, max_default_marks = ?, active = ? WHERE id = ?`,
       [name, code, color, Math.round(maxDefault), active, id]
     );
-    const updated = queryOne<Subject>('SELECT * FROM subjects WHERE id = ?', [id]);
+    const updated = await queryOne<Subject>('SELECT * FROM subjects WHERE id = ?', [id]);
     res.json({ subject: updated });
-  });
+  }));
 
   return router;
 }

@@ -7,12 +7,12 @@ import type {
   TestRecord,
 } from '../types.js';
 
-export function getStudentSummaries(includeArchived = false): StudentSummary[] {
-  const students = queryAll<Student>(
+export async function getStudentSummaries(includeArchived = false): Promise<StudentSummary[]> {
+  const students = await queryAll<Student>(
     `SELECT * FROM students ${includeArchived ? '' : 'WHERE archived = 0'} ORDER BY roll_no ASC, name ASC`
   );
-  const subjects = queryAll<Subject>('SELECT * FROM subjects ORDER BY sort_order ASC, name ASC');
-  const allTests = queryAll<TestRecord>(
+  const subjects = await queryAll<Subject>('SELECT * FROM subjects ORDER BY sort_order ASC, name ASC');
+  const allTests = await queryAll<TestRecord>(
     `SELECT t.*, s.name AS subject_name, s.code AS subject_code, s.color AS subject_color
      FROM tests t
      JOIN subjects s ON s.id = t.subject_id
@@ -80,7 +80,7 @@ export interface TestFilter {
   search?: string;
 }
 
-export function getFilteredTests(filter: TestFilter = {}): TestRecord[] {
+export async function getFilteredTests(filter: TestFilter = {}): Promise<TestRecord[]> {
   const clauses: string[] = [];
   const params: (string | number)[] = [];
 
@@ -144,26 +144,26 @@ export interface LowScoreAlert {
   reason: string;
 }
 
-export function buildHodReportData(options: {
+export async function buildHodReportData(options: {
   studentId?: number;
   dateFrom?: string;
   dateTo?: string;
   lowScoreThreshold: number;
 }) {
-  const tests = getFilteredTests({
+  const tests = await getFilteredTests({
     studentId: options.studentId,
     dateFrom: options.dateFrom,
     dateTo: options.dateTo,
   });
 
-  const activeStudents = queryAll<Student>(
+  const activeStudents = await queryAll<Student>(
     options.studentId
       ? 'SELECT * FROM students WHERE id = ?'
       : 'SELECT * FROM students WHERE archived = 0 ORDER BY roll_no ASC',
     options.studentId ? [options.studentId] : []
   );
 
-  const subjects = queryAll<Subject>('SELECT * FROM subjects WHERE active = 1 ORDER BY sort_order ASC');
+  const subjects = await queryAll<Subject>('SELECT * FROM subjects WHERE active = 1 ORDER BY sort_order ASC');
 
   const totalTests = tests.length;
   const overallAvg =
@@ -288,7 +288,7 @@ export function buildHodReportData(options: {
     feedbackClauses.push('student_id = ?');
     feedbackParams.push(options.studentId);
   }
-  const recentFeedback = queryAll<{
+  const recentFeedback = await queryAll<{
     id: number;
     scope_type: string;
     student_id: number | null;
@@ -307,7 +307,7 @@ export function buildHodReportData(options: {
   );
 
   const selectedStudent = options.studentId
-    ? queryOne<Student>('SELECT * FROM students WHERE id = ?', [options.studentId])
+    ? await queryOne<Student>('SELECT * FROM students WHERE id = ?', [options.studentId])
     : null;
 
   return {

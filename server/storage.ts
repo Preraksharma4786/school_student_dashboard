@@ -1,0 +1,181 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'boardtrack-papers';
+const MAX_FILE_SIZE = 15 * 1024 * 1024;
+
+function getConfig() {
+  const url = process.env.SUPABASE_URL?.replace(/\/+$/, '');
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  return { url, key };
+}
+
+function objectPath(key: string): string {
+  const normalized = key.replace(/\\/g, '/');
+  if (!normalized || normalized.split('/').some((part) => part === '..')) {
+    throw new Error('Invalid paper storage path.');
+  }
+  return normalized.split('/').map(encodeURIComponent).join('/');
+}
+
+function authHeaders(key: string): HeadersInit {
+  return { apikey: key, Authorization: `Bearer ${key}` };
+}
+
+export async function ensurePaperStorage(uploadsDir: string): Promise<void> {
+  const config = getConfig();
+  if (!config) {
+    if (process.env.VERCEL) {
+      throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required on Vercel.');
+    }
+    await fs.mkdir(uploadsDir, { recursive: true });
+    return;
+  }
+
+  const bucketResponse = await fetch(
+    `${config.url}/storage/v1/bucket/${encodeURIComponent(BUCKET)}`,
+    { headers: authHeaders(config.key) }
+  );
+  if (bucketResponse.ok) return;
+  if (bucketResponse.status !== 404) {
+    throw new Error(`Could not check Supabase Storage bucket (${bucketResponse.status}).`);
+  }
+
+  const createResponse = await fetch(`${config.url}/storage/v1/bucket`, {
+    method: 'POST',
+    headers: { ...authHeaders(config.key), 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: BUCKET,
+      name: BUCKET,
+      public: false,
+      file_size_limit: MAX_FILE_SIZE,
+    }),
+  });
+  if (!createResponse.ok && createResponse.status !== 409) {
+    throw new Error(`Could not create Supabase Storage bucket (${createResponse.status}).`);
+  }
+}
+
+export async function createSignedPaperUpload(
+  originalName: string,
+  fileSize: number
+): Promise<{ path: string; token: string; bucket: string }> {
+  const config = getConfig();
+  if (!config) throw new Error('Supabase Storage is not configured for signed uploads.');
+  if (!Number.isInteger(fileSize) || fileSize <= 0 || fileSize > MAX_FILE_SIZE) {
+    throw new Error('Paper file must be between 1 byte and 15 MB.');
+  }
+
+  const key = createPaperStorageKey(originalName);
+  const response = await fetch(
+    `${config.url}/storage/v1/object/upload/sign/${encodeURIComponent(BUCKET)}/${objectPath(key)}`,
+    {
+      method: 'POST',
+      headers: { ...authHeaders(config.key), 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`Could not create a signed paper upload (${response.status}).`);
+  }
+  const result = (await response.json()) as { url?: string };
+  if (!result.url) throw new Error('Supabase Storage returned no signed upload URL.');
+  const signedUrl = new URL(`${config.url}/storage/v1${result.url}`);
+  const token = signedUrl.searchParams.get('token');
+  if (!token) throw new Error('Supabase Storage returned no upload token.');
+  return { path: key, token, bucket: BUCKET };
+}
+
+export async function savePaperFile(
+  key: string,
+  buffer: Buffer,
+  mimeType: string,
+  uploadsDir: string,
+  upsert = false
+): Promise<void> {
+  if (buffer.byteLength > MAX_FILE_SIZE) {
+    throw new Error('Paper file exceeds the 15 MB upload limit.');
+  }
+  const config = getConfig();
+  if (!config) {
+    if (process.env.VERCEL) {
+      throw new Error('Supabase Storage is not configured for this deployment.');
+    }
+    await fs.mkdir(uploadsDir, { recursive: true });
+    await fs.writeFile(path.join(uploadsDir, path.basename(key)), buffer);
+    return;
+  }
+
+  const response = await fetch(
+    `${config.url}/storage/v1/object/${encodeURIComponent(BUCKET)}/${objectPath(key)}`,
+    {
+      method: 'POST',
+      headers: {
+        ...authHeaders(config.key),
+        'Content-Type': mimeType || 'application/octet-stream',
+        'x-upsert': String(upsert),
+      },
+      body: Uint8Array.from(buffer),
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`Could not upload paper file to Supabase Storage (${response.status}).`);
+  }
+}
+
+export async function readPaperFile(key: string, uploadsDir: string): Promise<Buffer> {
+  const config = getConfig();
+  if (!config) {
+    if (process.env.VERCEL) {
+      throw new Error('Supabase Storage is not configured for this deployment.');
+    }
+    return fs.readFile(path.join(uploadsDir, path.basename(key)));
+  }
+
+  const response = await fetch(
+    `${config.url}/storage/v1/object/authenticated/${encodeURIComponent(BUCKET)}/${objectPath(key)}`,
+    { headers: authHeaders(config.key) }
+  );
+  if (!response.ok) {
+    throw new Error(`Could not read paper file from Supabase Storage (${response.status}).`);
+  }
+  return Buffer.from(await response.arrayBuffer());
+}
+
+export async function deletePaperFile(key: string, uploadsDir: string): Promise<void> {
+  const config = getConfig();
+  if (!config) {
+    if (process.env.VERCEL) {
+      throw new Error('Supabase Storage is not configured for this deployment.');
+    }
+    try {
+      await fs.unlink(path.join(uploadsDir, path.basename(key)));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    return;
+  }
+
+  const response = await fetch(
+    `${config.url}/storage/v1/object/${encodeURIComponent(BUCKET)}`,
+    {
+      method: 'DELETE',
+      headers: { ...authHeaders(config.key), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prefixes: [key] }),
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`Could not delete paper file from Supabase Storage (${response.status}).`);
+  }
+}
+
+export function createPaperStorageKey(originalName: string): string {
+  const ext = path.extname(originalName).toLowerCase().replace(/[^a-z0-9.]/g, '');
+  return `paper_${Date.now()}_${crypto.randomBytes(8).toString('hex')}${ext}`;
+}
+
+export function isPaperStorageKey(key: string): boolean {
+  return /^paper_\d+_[a-f0-9]{16}(?:\.[a-z0-9]+)?$/i.test(key);
+}

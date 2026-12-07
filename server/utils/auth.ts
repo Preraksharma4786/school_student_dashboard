@@ -69,13 +69,17 @@ export function verifySessionToken(token: string | undefined, hmacSecret: string
   }
 }
 
-export function createAuthMiddleware(getSessionSecret: () => string) {
+export function createAuthMiddleware(getSessionSecret: () => Promise<string>) {
   return (req: Request, res: Response, next: NextFunction): void => {
     const token = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-    if (!verifySessionToken(token, getSessionSecret())) {
-      res.status(401).json({ error: 'Teacher authentication required. Please unlock your desk.' });
-      return;
-    }
-    next();
+    getSessionSecret()
+      .then((secret) => {
+        if (!verifySessionToken(token, secret)) {
+          res.status(401).json({ error: 'Teacher authentication required. Please unlock your desk.' });
+          return;
+        }
+        next();
+      })
+      .catch(next);
   };
 }

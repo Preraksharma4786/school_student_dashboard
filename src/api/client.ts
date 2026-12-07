@@ -146,11 +146,57 @@ export const api = {
     request<{ ok: boolean }>(`/api/tests/${id}`, { method: 'DELETE' }),
 
   getPapers: () => request<{ papers: TestPaper[] }>('/api/papers'),
-  uploadPaper: (formData: FormData) =>
-    request<{ paper: TestPaper }>('/api/papers', {
+  uploadPaper: async (formData: FormData) => {
+    const file = formData.get('file');
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/+$/, '');
+    if (file instanceof File && supabaseUrl) {
+      const { upload } = await request<{
+        upload: { path: string; token: string; bucket: string };
+      }>('/api/papers/upload-url', {
+        method: 'POST',
+        body: JSON.stringify({
+          file_name: file.name,
+          file_mime: file.type,
+          file_size: file.size,
+        }),
+      });
+
+      const uploadBody = new FormData();
+      uploadBody.append('cacheControl', '3600');
+      uploadBody.append('', file);
+      const uploadResponse = await fetch(
+        `${supabaseUrl}/storage/v1/object/upload/sign/${encodeURIComponent(upload.bucket)}/${encodeURIComponent(upload.path)}?token=${encodeURIComponent(upload.token)}`,
+        {
+          method: 'PUT',
+          headers: { 'x-upsert': 'false' },
+          body: uploadBody,
+        }
+      );
+      if (!uploadResponse.ok) {
+        throw new Error(`Could not upload paper file to Supabase Storage (${uploadResponse.status}).`);
+      }
+
+      const metadata: Record<string, string> = {};
+      formData.forEach((value, key) => {
+        if (key !== 'file' && typeof value === 'string') metadata[key] = value;
+      });
+      return request<{ paper: TestPaper }>('/api/papers', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...metadata,
+          file_path: upload.path,
+          file_name: file.name,
+          file_mime: file.type,
+          file_size: file.size,
+        }),
+      });
+    }
+
+    return request<{ paper: TestPaper }>('/api/papers', {
       method: 'POST',
       body: formData,
-    }),
+    });
+  },
   deletePaper: (id: number) =>
     request<{ ok: boolean }>(`/api/papers/${id}`, { method: 'DELETE' }),
 

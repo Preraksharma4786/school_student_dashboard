@@ -6,7 +6,45 @@ import test from 'node:test';
 import type { AddressInfo } from 'node:net';
 import { initDatabase } from '../db.js';
 import { createApp } from '../app.js';
+import { createSignedPaperUpload, isPaperStorageKey } from '../storage.js';
 import { calculateBoardGrade, calculatePercentage, escapeCsvCell } from '../utils/grading.js';
+
+test('signed paper uploads use a short-lived Supabase token and validate size', async () => {
+  const previousUrl = process.env.SUPABASE_URL;
+  const previousKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const previousFetch = globalThis.fetch;
+  process.env.SUPABASE_URL = 'https://boardtrack-test.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-role-key';
+
+  let requestUrl = '';
+  globalThis.fetch = async (input) => {
+    requestUrl = String(input);
+    return new Response(
+      JSON.stringify({
+        url: '/object/upload/sign/boardtrack-papers/paper_123_0123456789abcdef.pdf?token=test-token',
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+
+  try {
+    const upload = await createSignedPaperUpload('exam.pdf', 1024);
+    assert.equal(upload.bucket, 'boardtrack-papers');
+    assert.equal(upload.token, 'test-token');
+    assert.ok(isPaperStorageKey(upload.path));
+    assert.match(requestUrl, /\/storage\/v1\/object\/upload\/sign\/boardtrack-papers\//);
+    await assert.rejects(
+      createSignedPaperUpload('large.pdf', 15 * 1024 * 1024 + 1),
+      /15 MB/
+    );
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = previousUrl;
+    if (previousKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = previousKey;
+  }
+});
 
 test('grading & CSV utilities', () => {
   assert.equal(calculatePercentage(22.5, 25), 90);

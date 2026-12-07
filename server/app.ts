@@ -22,7 +22,7 @@ export function createApp() {
   app.use(express.json({ limit: '4mb' }));
   app.use(cookieParser());
 
-  const requireAuth = createAuthMiddleware(() => getSetting('session_secret') || '');
+  const requireAuth = createAuthMiddleware(async () => (await getSetting('session_secret')) || '');
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
@@ -51,6 +51,15 @@ export function createApp() {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
+
+  app.use((err: Error, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    console.error('Unhandled API request error:', err);
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    res.status(500).json({ error: 'An unexpected server error occurred.' });
+  });
 
   return app;
 }

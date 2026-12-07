@@ -3,22 +3,23 @@ import { queryOne, runSql, persistDb } from '../db.js';
 import { getFilteredTests } from '../services/analytics.js';
 import { calculateBoardGrade, calculatePercentage } from '../utils/grading.js';
 import type { TestRecord } from '../types.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 export function createTestsRouter() {
   const router = Router();
 
-  router.get('/', (req, res) => {
+  router.get('/', asyncHandler(async (req, res) => {
     const studentId = req.query.studentId ? Number(req.query.studentId) : undefined;
     const subjectId = req.query.subjectId ? Number(req.query.subjectId) : undefined;
     const dateFrom = typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined;
     const dateTo = typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined;
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
 
-    const tests = getFilteredTests({ studentId, subjectId, dateFrom, dateTo, search });
+    const tests = await getFilteredTests({ studentId, subjectId, dateFrom, dateTo, search });
     res.json({ tests });
-  });
+  }));
 
-  router.post('/', (req, res) => {
+  router.post('/', asyncHandler(async (req, res) => {
     const subjectId = Number(req.body?.subject_id);
     const paperId = req.body?.paper_id ? Number(req.body.paper_id) : null;
     const testDate = typeof req.body?.test_date === 'string' ? req.body.test_date.trim() : '';
@@ -42,7 +43,7 @@ export function createTestsRouter() {
       return;
     }
 
-    const subj = queryOne<{ id: number }>('SELECT id FROM subjects WHERE id = ?', [subjectId]);
+    const subj = await queryOne<{ id: number }>('SELECT id FROM subjects WHERE id = ?', [subjectId]);
     if (!subj) {
       res.status(404).json({ error: 'Selected subject not found.' });
       return;
@@ -77,7 +78,7 @@ export function createTestsRouter() {
         if (!Number.isInteger(studentId) || studentId <= 0) {
           throw new Error('Invalid student ID in test entries.');
         }
-        const stu = queryOne<{ id: number }>('SELECT id FROM students WHERE id = ?', [studentId]);
+        const stu = await queryOne<{ id: number }>('SELECT id FROM students WHERE id = ?', [studentId]);
         if (!stu) {
           throw new Error(`Student ID ${studentId} not found.`);
         }
@@ -85,7 +86,7 @@ export function createTestsRouter() {
         const pct = calculatePercentage(marksObtained, maxMarks);
         const grade = calculateBoardGrade(pct);
 
-        const id = runSql(
+        const id = await runSql(
           `INSERT INTO tests (
              student_id, subject_id, paper_id, test_date, topic,
              marks_obtained, max_marks, percentage, grade, remarks, created_at, updated_at
@@ -114,18 +115,18 @@ export function createTestsRouter() {
       return;
     }
 
-    const createdTests = getFilteredTests({}).filter((t) => createdIds.includes(t.id));
+    const createdTests = (await getFilteredTests({})).filter((t) => createdIds.includes(t.id));
     res.status(201).json({ tests: createdTests, count: createdTests.length });
-  });
+  }));
 
-  router.put('/:id', (req, res) => {
+  router.put('/:id', asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Invalid test ID.' });
       return;
     }
 
-    const existing = queryOne<TestRecord>('SELECT * FROM tests WHERE id = ?', [id]);
+    const existing = await queryOne<TestRecord>('SELECT * FROM tests WHERE id = ?', [id]);
     if (!existing) {
       res.status(404).json({ error: 'Test record not found.' });
       return;
@@ -167,7 +168,7 @@ export function createTestsRouter() {
     }
 
     const now = new Date().toISOString();
-    runSql(
+    await runSql(
       `UPDATE tests
        SET subject_id = ?, paper_id = ?, test_date = ?, topic = ?,
            marks_obtained = ?, max_marks = ?, percentage = ?, grade = ?,
@@ -188,24 +189,24 @@ export function createTestsRouter() {
       ]
     );
 
-    const updated = getFilteredTests({}).find((t) => t.id === id);
+    const updated = (await getFilteredTests({})).find((t) => t.id === id);
     res.json({ test: updated });
-  });
+  }));
 
-  router.delete('/:id', (req, res) => {
+  router.delete('/:id', asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Invalid test ID.' });
       return;
     }
-    const existing = queryOne<{ id: number }>('SELECT id FROM tests WHERE id = ?', [id]);
+    const existing = await queryOne<{ id: number }>('SELECT id FROM tests WHERE id = ?', [id]);
     if (!existing) {
       res.status(404).json({ error: 'Test record not found.' });
       return;
     }
-    runSql('DELETE FROM tests WHERE id = ?', [id]);
+    await runSql('DELETE FROM tests WHERE id = ?', [id]);
     res.json({ ok: true });
-  });
+  }));
 
   return router;
 }

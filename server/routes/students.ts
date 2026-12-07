@@ -2,30 +2,31 @@ import { Router } from 'express';
 import { queryAll, queryOne, runSql } from '../db.js';
 import { getFilteredTests, getStudentSummaries } from '../services/analytics.js';
 import type { Student } from '../types.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 export function createStudentsRouter() {
   const router = Router();
 
-  router.get('/', (req, res) => {
+  router.get('/', asyncHandler(async (req, res) => {
     const includeArchived = req.query.includeArchived === '1' || req.query.includeArchived === 'true';
-    const summaries = getStudentSummaries(includeArchived);
+    const summaries = await getStudentSummaries(includeArchived);
     res.json({ students: summaries });
-  });
+  }));
 
-  router.get('/:id', (req, res) => {
+  router.get('/:id', asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Invalid student ID.' });
       return;
     }
-    const summaries = getStudentSummaries(true);
+    const summaries = await getStudentSummaries(true);
     const student = summaries.find((s) => s.id === id);
     if (!student) {
       res.status(404).json({ error: 'Student not found.' });
       return;
     }
-    const tests = getFilteredTests({ studentId: id });
-    const feedbacks = queryAll<{
+    const tests = await getFilteredTests({ studentId: id });
+    const feedbackRows = await queryAll<{
       id: number;
       scope_type: string;
       test_id: number | null;
@@ -39,12 +40,13 @@ export function createStudentsRouter() {
       `SELECT id, scope_type, test_id, subject_id, provider_used, model_used, summary, feedback_json, created_at
        FROM ai_feedback WHERE student_id = ? ORDER BY id DESC LIMIT 10`,
       [id]
-    ).map((f) => ({ ...f, feedback: JSON.parse(f.feedback_json) }));
+    );
+    const feedbacks = feedbackRows.map((f) => ({ ...f, feedback: JSON.parse(f.feedback_json) }));
 
     res.json({ student, tests, feedbacks });
-  });
+  }));
 
-  router.post('/', (req, res) => {
+  router.post('/', asyncHandler(async (req, res) => {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     const rollNo = typeof req.body?.roll_no === 'string' ? req.body.roll_no.trim() : '';
     const targetScore = Number(req.body?.target_score ?? 90);
@@ -59,7 +61,7 @@ export function createStudentsRouter() {
       return;
     }
 
-    const dup = queryOne<{ id: number }>('SELECT id FROM students WHERE LOWER(roll_no) = LOWER(?)', [
+    const dup = await queryOne<{ id: number }>('SELECT id FROM students WHERE LOWER(roll_no) = LOWER(?)', [
       rollNo,
     ]);
     if (dup) {
@@ -68,22 +70,22 @@ export function createStudentsRouter() {
     }
 
     const now = new Date().toISOString();
-    const id = runSql(
+    const id = await runSql(
       `INSERT INTO students (name, roll_no, target_score, notes, archived, created_at, updated_at)
        VALUES (?, ?, ?, ?, 0, ?, ?)`,
       [name, rollNo, Math.round(targetScore), notes, now, now]
     );
-    const created = queryOne<Student>('SELECT * FROM students WHERE id = ?', [id]);
+    const created = await queryOne<Student>('SELECT * FROM students WHERE id = ?', [id]);
     res.status(201).json({ student: created });
-  });
+  }));
 
-  router.put('/:id', (req, res) => {
+  router.put('/:id', asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Invalid student ID.' });
       return;
     }
-    const existing = queryOne<Student>('SELECT * FROM students WHERE id = ?', [id]);
+    const existing = await queryOne<Student>('SELECT * FROM students WHERE id = ?', [id]);
     if (!existing) {
       res.status(404).json({ error: 'Student not found.' });
       return;
@@ -111,7 +113,7 @@ export function createStudentsRouter() {
       return;
     }
 
-    const dup = queryOne<{ id: number }>(
+    const dup = await queryOne<{ id: number }>(
       'SELECT id FROM students WHERE LOWER(roll_no) = LOWER(?) AND id != ?',
       [rollNo, id]
     );
@@ -121,30 +123,30 @@ export function createStudentsRouter() {
     }
 
     const now = new Date().toISOString();
-    runSql(
+    await runSql(
       `UPDATE students
        SET name = ?, roll_no = ?, target_score = ?, notes = ?, archived = ?, updated_at = ?
        WHERE id = ?`,
       [name, rollNo, Math.round(targetScore), notes, archived, now, id]
     );
-    const updated = queryOne<Student>('SELECT * FROM students WHERE id = ?', [id]);
+    const updated = await queryOne<Student>('SELECT * FROM students WHERE id = ?', [id]);
     res.json({ student: updated });
-  });
+  }));
 
-  router.delete('/:id', (req, res) => {
+  router.delete('/:id', asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Invalid student ID.' });
       return;
     }
-    const existing = queryOne<Student>('SELECT * FROM students WHERE id = ?', [id]);
+    const existing = await queryOne<Student>('SELECT * FROM students WHERE id = ?', [id]);
     if (!existing) {
       res.status(404).json({ error: 'Student not found.' });
       return;
     }
-    runSql('DELETE FROM students WHERE id = ?', [id]);
+    await runSql('DELETE FROM students WHERE id = ?', [id]);
     res.json({ ok: true });
-  });
+  }));
 
   return router;
 }

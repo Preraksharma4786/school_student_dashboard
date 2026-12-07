@@ -1,6 +1,6 @@
-import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
 import { getSetting, UPLOADS_DIR } from '../db.js';
+import { readPaperFile } from '../storage.js';
 import type { AIProviderType, StructuredAIFeedback } from '../types.js';
 import { readPaperAsBase64 } from '../utils/paperExtractor.js';
 import { generateOfflineDiagnostic } from './offlineDiagnostic.js';
@@ -60,8 +60,8 @@ async function gatherAttachedMedia(ctx: FeedbackContext) {
   const mediaList: Array<{ data: string; mimeType: string; fileName: string }> = [];
   for (const paper of ctx.papers.slice(0, 2)) {
     if (!paper.file_path || !paper.file_mime) continue;
-    const fullPath = path.join(UPLOADS_DIR, path.basename(paper.file_path));
-    const media = await readPaperAsBase64(fullPath, paper.file_mime);
+    const file = await readPaperFile(paper.file_path, UPLOADS_DIR);
+    const media = await readPaperAsBase64(file, paper.file_mime);
     if (media) {
       mediaList.push({ ...media, fileName: paper.file_name });
     }
@@ -176,10 +176,10 @@ async function runOpenAICompatibleProvider(
 export async function generateAcademicFeedback(
   ctx: FeedbackContext
 ): Promise<AIExecutionResult> {
-  const provider = (getSetting('ai_provider') as AIProviderType) || 'offline_heuristic';
-  const model = getSetting('ai_model') || 'gemini-3.8-flash';
-  const apiKey = (getSetting('ai_api_key') || '').trim();
-  const baseUrl = (getSetting('ai_base_url') || 'https://api.openai.com/v1').trim();
+  const provider = ((await getSetting('ai_provider')) as AIProviderType) || 'offline_heuristic';
+  const model = (await getSetting('ai_model')) || 'gemini-3.8-flash';
+  const apiKey = ((await getSetting('ai_api_key')) || '').trim();
+  const baseUrl = ((await getSetting('ai_base_url')) || 'https://api.openai.com/v1').trim();
 
   if (provider === 'gemini') {
     if (!apiKey) {

@@ -34,7 +34,7 @@ A private, full-stack web application built for a Class 10 Board hostel tuition 
 ## Setup & Running Locally
 
 ### Prerequisites
-- Node.js 20+ and npm
+- Node.js 22+ and npm
 
 ### 1. Install dependencies
 ```bash
@@ -73,3 +73,10 @@ npm test
 - **Database**: Persistent SQLite via `sql.js` saved to `server/data/boardtrack.sqlite`
 - **File Uploads**: Stored privately in `server/uploads/` and served only behind authenticated routes
 - **Frontend**: React + TypeScript + Vite + Tailwind CSS (`src/`)
+
+### Deploying to Vercel with Supabase
+- Vercel serves the built Vite app and the Express API; PostgreSQL and private paper-file storage are provided by Supabase.
+- Configure `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VITE_SUPABASE_URL`, and a strong `TEACHER_DEFAULT_PIN` in Vercel. Keep the service-role key and database URL server-only.
+- The PostgreSQL schema and private `boardtrack-papers` Storage bucket are initialized on the first API request. Paper files are uploaded directly to Supabase Storage using short-lived signed upload tokens.
+- Import the repository in Vercel with the root directory set to the repository root. The included `vercel.json` configures the Vite output and API function.
+- To copy the current local SQLite records and paper files, set `SOURCE_SQLITE_PATH` (optional), `SOURCE_UPLOADS_DIR` (optional), `DATABASE_URL`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY` in your local shell, then run `npm run migrate:supabase`. PIN/session secrets and saved AI API keys are intentionally excluded.

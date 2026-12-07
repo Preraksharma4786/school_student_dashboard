@@ -2,17 +2,18 @@ import { Router } from 'express';
 import { getPublicSettings } from '../db.js';
 import { buildHodReportData } from '../services/analytics.js';
 import { escapeCsvCell } from '../utils/grading.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 export function createReportsRouter() {
   const router = Router();
 
-  router.get('/summary', (req, res) => {
+  router.get('/summary', asyncHandler(async (req, res) => {
     const studentId = req.query.studentId ? Number(req.query.studentId) : undefined;
     const dateFrom = typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined;
     const dateTo = typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined;
-    const settings = getPublicSettings();
+    const settings = await getPublicSettings();
 
-    const report = buildHodReportData({
+    const report = await buildHodReportData({
       studentId: studentId && Number.isInteger(studentId) ? studentId : undefined,
       dateFrom,
       dateTo,
@@ -24,15 +25,15 @@ export function createReportsRouter() {
       institution_name: settings.institution_name,
       teacher_name: settings.teacher_name,
     });
-  });
+  }));
 
-  router.get('/export.csv', (req, res) => {
+  router.get('/export.csv', asyncHandler(async (req, res) => {
     const studentId = req.query.studentId ? Number(req.query.studentId) : undefined;
     const dateFrom = typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined;
     const dateTo = typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined;
-    const settings = getPublicSettings();
+    const settings = await getPublicSettings();
 
-    const report = buildHodReportData({
+    const report = await buildHodReportData({
       studentId: studentId && Number.isInteger(studentId) ? studentId : undefined,
       dateFrom,
       dateTo,
@@ -165,7 +166,7 @@ export function createReportsRouter() {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(csvBody);
-  });
+  }));
 
   return router;
 }
