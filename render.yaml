@@ -16,4 +16,4 @@ services:
       - key: DATA_DIR
         value: /data
       - key: TEACHER_DEFAULT_PIN
-        value: "202610"
+        sync: false
