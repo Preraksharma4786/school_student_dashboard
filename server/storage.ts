@@ -38,6 +38,33 @@ function authHeaders(config: StorageConfig): HeadersInit {
   };
 }
 
+async function ensureStorageBucket(config: StorageConfig): Promise<void> {
+  const bucketResponse = await fetch(
+    `${config.url}/storage/v1/bucket/${encodeURIComponent(BUCKET)}`,
+    { headers: authHeaders(config) }
+  );
+  if (bucketResponse.ok) return;
+  if (bucketResponse.status !== 404) {
+    const detail = await storageErrorDetail(bucketResponse);
+    throw new Error(`Could not check Supabase Storage bucket (${bucketResponse.status})${detail}.`);
+  }
+
+  const createResponse = await fetch(`${config.url}/storage/v1/bucket`, {
+    method: 'POST',
+    headers: { ...authHeaders(config), 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: BUCKET,
+      name: BUCKET,
+      public: false,
+      file_size_limit: MAX_FILE_SIZE,
+    }),
+  });
+  if (!createResponse.ok && createResponse.status !== 409) {
+    const detail = await storageErrorDetail(createResponse);
+    throw new Error(`Could not create Supabase Storage bucket (${createResponse.status})${detail}.`);
+  }
+}
+
 async function storageErrorDetail(response: Response): Promise<string> {
   const body = await response.text();
   if (!body) return '';
@@ -67,31 +94,7 @@ export async function ensurePaperStorage(uploadsDir: string): Promise<void> {
     await fs.mkdir(uploadsDir, { recursive: true });
     return;
   }
-
-  const bucketResponse = await fetch(
-    `${config.url}/storage/v1/bucket/${encodeURIComponent(BUCKET)}`,
-    { headers: authHeaders(config) }
-  );
-  if (bucketResponse.ok) return;
-  if (bucketResponse.status !== 404) {
-    const detail = await storageErrorDetail(bucketResponse);
-    throw new Error(`Could not check Supabase Storage bucket (${bucketResponse.status})${detail}.`);
-  }
-
-  const createResponse = await fetch(`${config.url}/storage/v1/bucket`, {
-    method: 'POST',
-    headers: { ...authHeaders(config), 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      id: BUCKET,
-      name: BUCKET,
-      public: false,
-      file_size_limit: MAX_FILE_SIZE,
-    }),
-  });
-  if (!createResponse.ok && createResponse.status !== 409) {
-    const detail = await storageErrorDetail(createResponse);
-    throw new Error(`Could not create Supabase Storage bucket (${createResponse.status})${detail}.`);
-  }
+  await ensureStorageBucket(config);
 }
 
 export async function createSignedPaperUpload(
@@ -103,6 +106,7 @@ export async function createSignedPaperUpload(
   if (!Number.isInteger(fileSize) || fileSize <= 0 || fileSize > MAX_FILE_SIZE) {
     throw new Error('Paper file must be between 1 byte and 15 MB.');
   }
+  await ensureStorageBucket(config);
 
   const key = createPaperStorageKey(originalName);
   const response = await fetch(
@@ -143,6 +147,7 @@ export async function savePaperFile(
     await fs.writeFile(path.join(uploadsDir, path.basename(key)), buffer);
     return;
   }
+  await ensureStorageBucket(config);
 
   const response = await fetch(
     `${config.url}/storage/v1/object/${encodeURIComponent(BUCKET)}/${objectPath(key)}`,

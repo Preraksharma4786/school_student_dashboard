@@ -77,7 +77,7 @@ npm test
 ### Deploying to Vercel with Supabase
 - Vercel serves the built Vite app and the Express API; PostgreSQL and private paper-file storage are provided by Supabase.
 - Configure `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_AUTHORIZATION_JWT`, `VITE_SUPABASE_URL`, and a strong `TEACHER_DEFAULT_PIN` in Vercel. Keep both Supabase credentials and the database URL server-only. Storage sends the secret key in `apikey` and a service-role JWT in `Authorization`.
-- The PostgreSQL schema and private `boardtrack-papers` Storage bucket are initialized on the first API request. Paper files are uploaded directly to Supabase Storage using short-lived signed upload tokens.
+- The PostgreSQL schema is initialized on the first API request. The private `boardtrack-papers` Storage bucket is checked and initialized when a paper file is uploaded; paper-file operations require both the Supabase secret API key and a valid service-role JWT.
 - Vercel starts with an empty student/test dataset rather than demo records; the local SQLite database currently has no student, test, paper, or feedback records to transfer.
 - Import the repository in Vercel with the root directory set to the repository root. The included `vercel.json` configures the Vite output and API function.
 - To copy the current local SQLite records and paper files, set `SOURCE_SQLITE_PATH` (optional), `SOURCE_UPLOADS_DIR` (optional), `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `SUPABASE_AUTHORIZATION_JWT` in your local shell, then run `npm run migrate:supabase`. PIN/session secrets and saved AI API keys are intentionally excluded.

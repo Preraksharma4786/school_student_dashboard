@@ -7,7 +7,7 @@ import { Pool } from 'pg';
 import { hashSecret } from './utils/auth.js';
 import { calculateBoardGrade, calculatePercentage, formatIsoDate } from './utils/grading.js';
 import { DEFAULT_SUBJECTS, SAMPLE_PAPERS, SAMPLE_STUDENTS, SAMPLE_TESTS } from './seedData.js';
-import { deletePaperFile, ensurePaperStorage } from './storage.js';
+import { deletePaperFile } from './storage.js';
 import type { AIProviderType, TeacherSettings } from './types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -61,7 +61,6 @@ async function initializePostgres(): Promise<void> {
   const schemaPath = path.resolve(process.cwd(), 'server/schema.postgres.sql');
   const schemaSql = fs.readFileSync(schemaPath, 'utf8');
   await pgPool.query(schemaSql);
-  await ensurePaperStorage(UPLOADS_DIR);
 }
 
 export async function initDatabase(options?: {
