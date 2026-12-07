@@ -7,6 +7,10 @@
     "api/[...path].ts": {
       "includeFiles": "server/schema.postgres.sql",
       "maxDuration": 60
+    },
+    "api/[resource]/[...path].ts": {
+      "includeFiles": "server/schema.postgres.sql",
+      "maxDuration": 60
     }
   },
   "rewrites": [
