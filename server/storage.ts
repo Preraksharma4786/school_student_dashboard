@@ -21,7 +21,11 @@ function objectPath(key: string): string {
 }
 
 function authHeaders(key: string): HeadersInit {
-  return { apikey: key, Authorization: `Bearer ${key}` };
+  const headers: Record<string, string> = { apikey: key };
+  if (key.split('.').length === 3) {
+    headers.Authorization = `Bearer ${key}`;
+  }
+  return headers;
 }
 
 async function storageErrorDetail(response: Response): Promise<string> {

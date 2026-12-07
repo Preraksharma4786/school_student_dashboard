@@ -14,11 +14,13 @@ test('signed paper uploads use a short-lived Supabase token and validate size', 
   const previousKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const previousFetch = globalThis.fetch;
   process.env.SUPABASE_URL = 'https://boardtrack-test.supabase.co';
-  process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-role-key';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_test-key';
 
   let requestUrl = '';
-  globalThis.fetch = async (input) => {
+  let requestHeaders: HeadersInit | undefined;
+  globalThis.fetch = async (input, init) => {
     requestUrl = String(input);
+    requestHeaders = init?.headers;
     return new Response(
       JSON.stringify({
         url: '/object/upload/sign/boardtrack-papers/paper_123_0123456789abcdef.pdf?token=test-token',
@@ -33,6 +35,16 @@ test('signed paper uploads use a short-lived Supabase token and validate size', 
     assert.equal(upload.token, 'test-token');
     assert.ok(isPaperStorageKey(upload.path));
     assert.match(requestUrl, /\/storage\/v1\/object\/upload\/sign\/boardtrack-papers\//);
+    assert.equal(new Headers(requestHeaders).get('apikey'), 'sb_secret_test-key');
+    assert.equal(new Headers(requestHeaders).get('authorization'), null);
+
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'header.payload.signature';
+    await createSignedPaperUpload('legacy-key.pdf', 1024);
+    assert.equal(
+      new Headers(requestHeaders).get('authorization'),
+      'Bearer header.payload.signature'
+    );
+
     await assert.rejects(
       createSignedPaperUpload('large.pdf', 15 * 1024 * 1024 + 1),
       /15 MB/
