@@ -34,13 +34,23 @@ function postgresSql(sql: string): string {
   return sql.replace(/\?/g, () => `$${++parameterIndex}`);
 }
 
+function postgresConnectionString(connectionString: string): string {
+  if (!process.env.SUPABASE_URL) return connectionString;
+
+  const url = new URL(connectionString);
+  for (const parameter of ['sslmode', 'sslrootcert', 'sslcert', 'sslkey']) {
+    url.searchParams.delete(parameter);
+  }
+  return url.toString();
+}
+
 async function initializePostgres(): Promise<void> {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
     throw new Error('DATABASE_URL is required to use the Supabase database.');
   }
   pgPool ??= new Pool({
-    connectionString,
+    connectionString: postgresConnectionString(connectionString),
     max: process.env.VERCEL ? 1 : 10,
     ssl: process.env.SUPABASE_URL ? { rejectUnauthorized: false } : undefined,
   });
