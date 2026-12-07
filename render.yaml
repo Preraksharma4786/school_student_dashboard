@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: boardtrack-class10
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: boardtrack-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3001"
+      - key: DATA_DIR
+        value: /data
+      - key: TEACHER_DEFAULT_PIN
+        value: "202610"
